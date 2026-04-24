@@ -1,0 +1,60 @@
+# ----------------------------------------------------------------
+# Central config for the QLoRA fine-tuning pipeline.
+# Edit values here; training + eval scripts read from this file.
+# ----------------------------------------------------------------
+
+model:
+  # LLaMA 2 is a gated model on Hugging Face.
+  # Request access at https://huggingface.co/meta-llama/Llama-2-7b-hf
+  # then set HF_TOKEN env var before running.
+  name: "meta-llama/Llama-2-7b-hf"
+  # Swap to "meta-llama/Llama-2-13b-hf" if you have ≥24 GB VRAM.
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"          # NormalFloat4 — better than fp4 for LLMs
+  bnb_4bit_use_double_quant: true     # saves ~0.4 bits/param more
+  bnb_4bit_compute_dtype: "bfloat16"  # forward/backward compute precision
+
+lora:
+  r: 16                # LoRA rank — tradeoff between capacity and params trained
+  alpha: 32            # scaling factor; conventionally 2*r
+  dropout: 0.05
+  bias: "none"
+  task_type: "CAUSAL_LM"
+  # For LLaMA, attention projections are the highest-leverage targets.
+  # Add "gate_proj","up_proj","down_proj" for more capacity (+ more VRAM).
+  target_modules: ["q_proj", "v_proj", "k_proj", "o_proj"]
+
+data:
+  # Options used in this repo:
+  #   - "tatsu-lab/alpaca"  (general instruction tuning)
+  #   - "squad"             (extractive QA)
+  name: "tatsu-lab/alpaca"
+  split: "train"
+  max_samples: 5000        # subset for fast iteration; use null for full set
+  max_seq_length: 512
+
+training:
+  output_dir: "./outputs/llama2-qlora-qa"
+  num_train_epochs: 1
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4       # effective batch = 4 * 4 = 16
+  learning_rate: 2.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.03
+  max_grad_norm: 0.3
+  weight_decay: 0.001
+  optim: "paged_adamw_8bit"            # 8-bit optimizer — pairs with QLoRA
+  logging_steps: 10
+  save_steps: 100
+  save_total_limit: 2
+  bf16: true
+  fp16: false
+  seed: 42
+
+evaluation:
+  num_samples: 50                      # SQuAD validation subset for eval
+  max_new_tokens: 64
+  temperature: 0.1
+  output_file: "./results/eval_report.json"
